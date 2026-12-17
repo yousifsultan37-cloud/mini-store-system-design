@@ -1,17 +1,44 @@
-import express from 'express';
-
+import express from "express";
+import productRoutes from "./routes/product.routes.js";
+import orderRoutes from "./routes/order.routes.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// السماح للسيرفر بقراءة بيانات JSON في الـ Request Body
 app.use(express.json());
-
-// Health Check Endpoint
-app.get('/health', (req, res) => {
+app.use("/api/v1/products", productRoutes);
+app.use("/api/v1/orders", orderRoutes);
+// Health Check
+app.get("/health", (req, res) => {
   res.status(200).json({
-    status: 'ok',
+    status: "ok",
     uptime: process.uptime(),
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// API v1 Routes
+app.use("/api/v1/products", productRoutes);
+
+// معالجة أي مسار غير موجود (404 Catch-all)
+app.use((req, res) => {
+  res.status(404).json({
+    status: "error",
+    error: {
+      code: "ROUTE_NOT_FOUND",
+      message: `Cannot ${req.method} ${req.originalUrl}`,
+    },
+  });
+});
+
+// معالجة الأخطاء غير المتوقعة في السيرفر (500 Global Error Handler)
+app.use((err, req, res, next) => {
+  console.error("Unexpected Server Error:", err);
+  res.status(500).json({
+    status: "error",
+    error: {
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Something went wrong on the server",
+    },
   });
 });
 
