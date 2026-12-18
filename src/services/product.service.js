@@ -1,109 +1,118 @@
-// بيانات مبدئية في الذاكرة (ستُستبدل بقاعدة بيانات في المرحلة 2)
-const products = [
-  {
-    id: 1,
-    name: "Mechanical Keyboard",
-    price: 80,
-    category: "electronics",
-    stock: 15,
-  },
-  {
-    id: 2,
-    name: "Wireless Mouse",
-    price: 35,
-    category: "electronics",
-    stock: 40,
-  },
-  { id: 3, name: "Desk Lamp", price: 25, category: "home", stock: 0 },
-  {
-    id: 4,
-    name: "Monitor 27-inch",
-    price: 250,
-    category: "electronics",
-    stock: 8,
-  },
-  {
-    id: 5,
-    name: "Ergonomic Chair",
-    price: 190,
-    category: "furniture",
-    stock: 5,
-  },
-];
 
-let nextId = 6;
+import db from '../db/database.js';
+import { cache } from '../cache/cache.service.js';
 
-export function getAllProducts({
-  category,
-  inStock,
-  sort,
-  page = 1,
-  limit = 10,
-}) {
-  // ننسخ المصفوفة حتى لا نعدّل الأصل أثناء الترتيب
-  let result = [...products];
+export function getAllProducts({ category, inStock, sort, page = 1, limit = 10 }) {
+  const conditions = [];
+  const params = [];
 
-  // 1. Filtering (الفلترة)
+  // 1. Filtering باستخدام Parameterized Queries
   if (category) {
-    result = result.filter(
-      (p) => p.category.toLowerCase() === category.toLowerCase(),
-    );
-  }
-  if (inStock === "true") {
-    result = result.filter((p) => p.stock > 0);
+    conditions.push('LOWER(category) = LOWER(?)');
+    params.push(category);
   }
 
-  // 2. Sorting (الترتيب: price للتصاعدي، -price للتنازلي)
+  if (inStock === 'true') {
+    conditions.push('stock > 0');
+  }
+
+  const whereClause = conditions.length > 0
+    ? `WHERE ${conditions.join(' AND ')}`
+    : '';
+
+  // 2. Sorting باستخدام Whitelist
+  let orderClause = 'ORDER BY id ASC';
+
   if (sort) {
-    const isDesc = sort.startsWith("-");
+    const isDesc = sort.startsWith('-');
     const field = isDesc ? sort.slice(1) : sort;
 
-    if (field === "price" || field === "stock") {
-      result.sort((a, b) =>
-        isDesc ? b[field] - a[field] : a[field] - b[field],
-      );
+    if (field === 'price' || field === 'stock') {
+      orderClause = `ORDER BY ${field} ${isDesc ? 'DESC' : 'ASC'}`;
     }
   }
 
-  // 3. Pagination (تقسيم الصفحات)
-  const total = result.length;
+  // 3. Pagination
   const pageNum = Math.max(1, Number(page) || 1);
-  const limitNum = Math.max(1, Math.min(50, Number(limit) || 10)); // حد أقصى 50 لحماية السيرفر
-  const startIndex = (pageNum - 1) * limitNum;
-  const paginatedItems = result.slice(startIndex, startIndex + limitNum);
+  const limitNum = Math.max(1, Math.min(50, Number(limit) || 10));
+  const offset = (pageNum - 1) * limitNum;
+
+  const { total } = db
+    .prepare(`SELECT COUNT(*) AS total FROM products ${whereClause}`)
+    .get(...params);
+
+  const items = db
+    .prepare(`SELECT * FROM products ${whereClause} ${orderClause} LIMIT ? OFFSET ?`)
+    .all(...params, limitNum, offset);
 
   return {
-    items: paginatedItems,
+    items,
     meta: {
       total,
       page: pageNum,
       limit: limitNum,
-      totalPages: Math.ceil(total / limitNum),
-    },
+      totalPages: Math.ceil(total / limitNum)
+    }
   };
 }
 
 export function getProductById(id) {
-  return products.find((p) => p.id === id) || null;
+  return db.prepare('SELECT * FROM products WHERE id = ?').get(id) || null;
 }
 
 export function createProduct({ name, price, category, stock = 0 }) {
-  const newProduct = {
-    id: nextId++,
-    name: name.trim(),
-    price: Number(price),
-    category: category.trim().toLowerCase(),
-    stock: Number(stock),
-  };
-  products.push(newProduct);
-  return newProduct;
-}
-export function decrementStock(id, quantity) {
-  const product = products.find((p) => p.id === id);
-  if (!product) return { error: "NOT_FOUND" };
-  if (product.stock < quantity)
-    return { error: "INSUFFICIENT_STOCK", available: product.stock };
+  const result = db
+    .prepare('INSERT INTO products (name, price, category, stock) VALUES (?, ?, ?, ?)')
+    .run(name.trim(), Number(price), category.trim().toLowerCase(), Number(stock));
 
-  product.stock -= quantity;
-  return { product };
+  return getProductById(Number(result.lastInsertRowid));
+}
+
+// 4. Cached Product Lookup
+export function getProductByIdCached(id) {
+  const cacheKey = `product:${id}`;
+  const cachedProduct = cache.get(cacheKey);
+
+  if (cachedProduct) {
+    console.log(`[CACHE HIT] ${cacheKey}`);
+    return { product: cachedProduct, cacheStatus: 'HIT' };
+  }
+
+  console.log(`[CACHE MISS] Querying SQLite for ${cacheKey}`);
+  const product = getProductById(id);
+
+  if (product) {
+    // Cache for 30 seconds
+    cache.set(cacheKey, product, 30);
+  }
+
+  return { product, cacheStatus: 'MISS' };
+}
+
+// 5. Atomic Stock Update + Cache Invalidation
+export function decrementStock(id, quantity) {
+  const result = db
+    .prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?')
+    .run(quantity, id, quantity);
+
+  if (result.changes === 0) {
+    const product = getProductById(id);
+
+    if (!product) {
+      return { error: 'NOT_FOUND' };
+    }
+
+    return {
+      error: 'INSUFFICIENT_STOCK',
+      available: product.stock
+    };
+  }
+
+  // Invalidate cached product after stock update
+  const cacheKey = `product:${id}`;
+  cache.del(cacheKey);
+
+  console.log(`[CACHE INVALIDATED] ${cacheKey}`);
+
+  return { product: getProductById(id) };
 }

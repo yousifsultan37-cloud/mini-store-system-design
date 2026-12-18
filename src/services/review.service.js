@@ -1,22 +1,25 @@
-const reviews = [
-  { id: 1, productId: 1, userName: 'Ahmed', rating: 5, comment: 'Great tactile keys' },
-  { id: 2, productId: 1, userName: 'Sara', rating: 4, comment: 'A bit loud, but solid build' }
-];
-
-let nextReviewId = 3;
+import db from '../db/database.js';
 
 export function getReviewsByProductId(productId) {
-  return reviews.filter(r => r.productId === productId);
+  return db
+    .prepare(
+      `SELECT id, product_id AS productId, user_name AS userName, rating, comment
+       FROM reviews
+       WHERE product_id = ?`
+    )
+    .all(productId);
 }
 
 export function createReview({ productId, userName, rating, comment }) {
-  const newReview = {
-    id: nextReviewId++,
-    productId,
-    userName: userName.trim(),
-    rating: Number(rating),
-    comment: comment ? comment.trim() : ''
-  };
-  reviews.push(newReview);
-  return newReview;
+  const result = db
+    .prepare('INSERT INTO reviews (product_id, user_name, rating, comment) VALUES (?, ?, ?, ?)')
+    .run(productId, userName.trim(), Number(rating), comment ? comment.trim() : '');
+
+  return db
+    .prepare(
+      `SELECT id, product_id AS productId, user_name AS userName, rating, comment
+       FROM reviews
+       WHERE id = ?`
+    )
+    .get(Number(result.lastInsertRowid));
 }

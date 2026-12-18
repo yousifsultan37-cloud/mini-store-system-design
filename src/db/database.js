@@ -1,0 +1,66 @@
+import { DatabaseSync } from 'node:sqlite';
+
+const db = new DatabaseSync('store.db');
+
+// تفعيل فحص العلاقات (Foreign Keys)
+db.exec('PRAGMA foreign_keys = ON;');
+
+// إنشاء الجداول لو مش موجودة
+db.exec(`
+  CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    price REAL NOT NULL,
+    category TEXT NOT NULL,
+    stock INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL,
+    user_name TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    comment TEXT DEFAULT '',
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    total_price REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    product_name TEXT NOT NULL,
+    unit_price REAL NOT NULL,
+    quantity INTEGER NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id)
+  );
+`);
+
+// إدخال بيانات أولية (Seed) مرة واحدة فقط لو الجدول فاضي
+const { count } = db.prepare('SELECT COUNT(*) AS count FROM products').get();
+
+if (count === 0) {
+  const insertProduct = db.prepare(
+    'INSERT INTO products (name, price, category, stock) VALUES (?, ?, ?, ?)'
+  );
+  insertProduct.run('Mechanical Keyboard', 80, 'electronics', 15);
+  insertProduct.run('Wireless Mouse', 35, 'electronics', 40);
+  insertProduct.run('Desk Lamp', 25, 'home', 0);
+  insertProduct.run('Monitor 27-inch', 250, 'electronics', 8);
+  insertProduct.run('Ergonomic Chair', 190, 'furniture', 5);
+
+  const insertReview = db.prepare(
+    'INSERT INTO reviews (product_id, user_name, rating, comment) VALUES (?, ?, ?, ?)'
+  );
+  insertReview.run(1, 'Ahmed', 5, 'Great tactile keys');
+  insertReview.run(1, 'Sara', 4, 'A bit loud, but solid build');
+}
+
+export default db;
