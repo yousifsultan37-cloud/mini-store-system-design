@@ -5,6 +5,13 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
+app.use(express.json());
+
+// إضافة Header يوضح أي نسخة سيرفر عالجت الطلب
+app.use((req, res, next) => {
+  res.setHeader("X-Served-By", `server-${PORT}`);
+  next();
+});
 app.use("/api/v1/products", productRoutes);
 app.use("/api/v1/orders", orderRoutes);
 // Health Check
@@ -41,7 +48,10 @@ app.use((err, req, res, next) => {
     },
   });
 });
-
-app.listen(PORT, () => {
+app.listen(PORT, (err) => {
+  if (err) {
+    console.error(`Failed to start server on port ${PORT}:`, err.message);
+    process.exit(1);
+  }
   console.log(`Mini Store server running on http://localhost:${PORT}`);
 });
