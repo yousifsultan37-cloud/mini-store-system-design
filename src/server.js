@@ -1,6 +1,8 @@
 import express from "express";
 import productRoutes from "./routes/product.routes.js";
 import orderRoutes from "./routes/order.routes.js";
+import { createHandler } from "graphql-http/lib/use/express";
+import { schema, rootValue } from "./graphql/schema.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -25,6 +27,12 @@ app.get("/health", (req, res) => {
 
 // API v1 Routes
 app.use("/api/v1/products", productRoutes);
+// API v1 REST Routes
+app.use("/api/v1/products", productRoutes);
+app.use("/api/v1/orders", orderRoutes);
+
+// GraphQL Endpoint
+app.all("/graphql", createHandler({ schema, rootValue }));
 
 // معالجة أي مسار غير موجود (404 Catch-all)
 app.use((req, res) => {
