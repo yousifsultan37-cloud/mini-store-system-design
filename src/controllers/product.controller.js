@@ -1,5 +1,6 @@
 import * as productService from "../services/product.service.js";
-
+import grpc from "@grpc/grpc-js";
+import { checkStockViaGrpc } from "../grpc/inventory.client.js";
 export function listProducts(req, res) {
   const { category, inStock, sort, page, limit } = req.query;
   const result = productService.getAllProducts({
@@ -73,4 +74,50 @@ export function addProduct(req, res) {
     status: "success",
     data: created,
   });
+}
+export async function checkProductStock(req, res) {
+  const productId = Number(req.params.id);
+  const quantity = Number(req.query.quantity || 1);
+
+  if (Number.isNaN(productId) || Number.isNaN(quantity) || quantity <= 0) {
+    return res.status(400).json({
+      status: "error",
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Valid numeric product ID and positive quantity are required",
+      },
+    });
+  }
+
+  try {
+    const result = await checkStockViaGrpc(productId, quantity);
+    res.status(200).json({
+      status: "success",
+      protocol: "gRPC (HTTP/2 + Protobuf)",
+      data: result,
+    });
+  } catch (err) {
+    if (err.code === grpc.status.NOT_FOUND) {
+      return res.status(404).json({
+        status: "error",
+        error: { code: "PRODUCT_NOT_FOUND", message: err.details },
+      });
+    }
+    if (
+      err.code === grpc.status.UNAVAILABLE ||
+      err.code === grpc.status.DEADLINE_EXCEEDED
+    ) {
+      return res.status(503).json({
+        status: "error",
+        error: {
+          code: "INVENTORY_SERVICE_UNAVAILABLE",
+          message: "Internal Inventory gRPC microservice is unreachable",
+        },
+      });
+    }
+    res.status(500).json({
+      status: "error",
+      error: { code: "GRPC_ERROR", message: err.details || err.message },
+    });
+  }
 }
