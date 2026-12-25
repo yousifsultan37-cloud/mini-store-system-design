@@ -1,20 +1,20 @@
-
-import db from '../db/database.js';
-import * as productService from './product.service.js';
-import { notifyOrderStatusChange } from '../realtime/ws.service.js';
+import db from "../db/database.js";
+import * as productService from "./product.service.js";
+import { notifyOrderStatusChange } from "../realtime/ws.service.js";
+import { enqueueJob } from "../queue/queue.service.js";
 
 const VALID_STATUSES = [
-  'PENDING',
-  'PROCESSING',
-  'SHIPPED',
-  'DELIVERED',
-  'CANCELLED'
+  "PENDING",
+  "PROCESSING",
+  "SHIPPED",
+  "DELIVERED",
+  "CANCELLED",
 ];
 
 export function getOrderById(id) {
   const order = db
     .prepare(
-      'SELECT id, total_price AS totalPrice, status, created_at AS createdAt FROM orders WHERE id = ?'
+      "SELECT id, total_price AS totalPrice, status, created_at AS createdAt FROM orders WHERE id = ?",
     )
     .get(id);
 
@@ -24,7 +24,7 @@ export function getOrderById(id) {
     .prepare(
       `SELECT product_id AS productId, product_name AS name, unit_price AS unitPrice, quantity
        FROM order_items
-       WHERE order_id = ?`
+       WHERE order_id = ?`,
     )
     .all(id);
 
@@ -32,7 +32,7 @@ export function getOrderById(id) {
 }
 
 export function createOrder({ items }) {
-  db.exec('BEGIN');
+  db.exec("BEGIN");
 
   try {
     const resolvedItems = [];
@@ -42,25 +42,25 @@ export function createOrder({ items }) {
       const product = productService.getProductById(item.productId);
 
       if (!product) {
-        db.exec('ROLLBACK');
+        db.exec("ROLLBACK");
 
         return {
-          error: 'PRODUCT_NOT_FOUND',
-          message: `Product ${item.productId} not found`
+          error: "PRODUCT_NOT_FOUND",
+          message: `Product ${item.productId} not found`,
         };
       }
 
       const stockResult = productService.decrementStock(
         item.productId,
-        item.quantity
+        item.quantity,
       );
 
-      if (stockResult.error === 'INSUFFICIENT_STOCK') {
-        db.exec('ROLLBACK');
+      if (stockResult.error === "INSUFFICIENT_STOCK") {
+        db.exec("ROLLBACK");
 
         return {
-          error: 'INSUFFICIENT_STOCK',
-          message: `Not enough stock for "${product.name}". Available: ${stockResult.available}`
+          error: "INSUFFICIENT_STOCK",
+          message: `Not enough stock for "${product.name}". Available: ${stockResult.available}`,
         };
       }
 
@@ -68,7 +68,7 @@ export function createOrder({ items }) {
         productId: product.id,
         name: product.name,
         unitPrice: product.price,
-        quantity: item.quantity
+        quantity: item.quantity,
       });
 
       totalPrice += product.price * item.quantity;
@@ -78,15 +78,15 @@ export function createOrder({ items }) {
 
     const orderResult = db
       .prepare(
-        'INSERT INTO orders (total_price, status, created_at) VALUES (?, ?, ?)'
+        "INSERT INTO orders (total_price, status, created_at) VALUES (?, ?, ?)",
       )
-      .run(totalPrice, 'PENDING', createdAt);
+      .run(totalPrice, "PENDING", createdAt);
 
     const orderId = Number(orderResult.lastInsertRowid);
 
     const insertItem = db.prepare(
       `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
-       VALUES (?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?)`,
     );
 
     for (const item of resolvedItems) {
@@ -95,38 +95,42 @@ export function createOrder({ items }) {
         item.productId,
         item.name,
         item.unitPrice,
-        item.quantity
+        item.quantity,
       );
     }
 
-    db.exec('COMMIT');
+    // Transactional Outbox: حفظ الطلب ووضع المهمة في الطابور داخل نفس الـ Transaction
+    // عشان نضمن إن الطلب ما يتحفظش من غير ما تتحط مهمته في الطابور
+    enqueueJob("FULFILL_ORDER", { orderId });
+
+    db.exec("COMMIT");
 
     return { order: getOrderById(orderId) };
   } catch (err) {
-    db.exec('ROLLBACK');
+    db.exec("ROLLBACK");
     throw err;
   }
 }
 
 export function updateOrderStatus(id, status) {
   const normalizedStatus =
-    typeof status === 'string' ? status.trim().toUpperCase() : '';
+    typeof status === "string" ? status.trim().toUpperCase() : "";
 
   if (!VALID_STATUSES.includes(normalizedStatus)) {
     return {
-      error: 'INVALID_STATUS',
-      message: `Status must be one of: ${VALID_STATUSES.join(', ')}`
+      error: "INVALID_STATUS",
+      message: `Status must be one of: ${VALID_STATUSES.join(", ")}`,
     };
   }
 
   const result = db
-    .prepare('UPDATE orders SET status = ? WHERE id = ?')
+    .prepare("UPDATE orders SET status = ? WHERE id = ?")
     .run(normalizedStatus, id);
 
   if (result.changes === 0) {
     return {
-      error: 'ORDER_NOT_FOUND',
-      message: `Order with ID ${id} does not exist`
+      error: "ORDER_NOT_FOUND",
+      message: `Order with ID ${id} does not exist`,
     };
   }
 
