@@ -1,9 +1,21 @@
+
 import db from '../db/database.js';
 import * as productService from './product.service.js';
+import { notifyOrderStatusChange } from '../realtime/ws.service.js';
+
+const VALID_STATUSES = [
+  'PENDING',
+  'PROCESSING',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED'
+];
 
 export function getOrderById(id) {
   const order = db
-    .prepare('SELECT id, total_price AS totalPrice, status, created_at AS createdAt FROM orders WHERE id = ?')
+    .prepare(
+      'SELECT id, total_price AS totalPrice, status, created_at AS createdAt FROM orders WHERE id = ?'
+    )
     .get(id);
 
   if (!order) return null;
@@ -21,20 +33,31 @@ export function getOrderById(id) {
 
 export function createOrder({ items }) {
   db.exec('BEGIN');
+
   try {
     const resolvedItems = [];
     let totalPrice = 0;
 
     for (const item of items) {
       const product = productService.getProductById(item.productId);
+
       if (!product) {
         db.exec('ROLLBACK');
-        return { error: 'PRODUCT_NOT_FOUND', message: `Product ${item.productId} not found` };
+
+        return {
+          error: 'PRODUCT_NOT_FOUND',
+          message: `Product ${item.productId} not found`
+        };
       }
 
-      const stockResult = productService.decrementStock(item.productId, item.quantity);
+      const stockResult = productService.decrementStock(
+        item.productId,
+        item.quantity
+      );
+
       if (stockResult.error === 'INSUFFICIENT_STOCK') {
         db.exec('ROLLBACK');
+
         return {
           error: 'INSUFFICIENT_STOCK',
           message: `Not enough stock for "${product.name}". Available: ${stockResult.available}`
@@ -47,28 +70,70 @@ export function createOrder({ items }) {
         unitPrice: product.price,
         quantity: item.quantity
       });
+
       totalPrice += product.price * item.quantity;
     }
 
     const createdAt = new Date().toISOString();
+
     const orderResult = db
-      .prepare('INSERT INTO orders (total_price, status, created_at) VALUES (?, ?, ?)')
+      .prepare(
+        'INSERT INTO orders (total_price, status, created_at) VALUES (?, ?, ?)'
+      )
       .run(totalPrice, 'PENDING', createdAt);
 
     const orderId = Number(orderResult.lastInsertRowid);
+
     const insertItem = db.prepare(
       `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
        VALUES (?, ?, ?, ?, ?)`
     );
 
     for (const item of resolvedItems) {
-      insertItem.run(orderId, item.productId, item.name, item.unitPrice, item.quantity);
+      insertItem.run(
+        orderId,
+        item.productId,
+        item.name,
+        item.unitPrice,
+        item.quantity
+      );
     }
 
     db.exec('COMMIT');
+
     return { order: getOrderById(orderId) };
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+export function updateOrderStatus(id, status) {
+  const normalizedStatus =
+    typeof status === 'string' ? status.trim().toUpperCase() : '';
+
+  if (!VALID_STATUSES.includes(normalizedStatus)) {
+    return {
+      error: 'INVALID_STATUS',
+      message: `Status must be one of: ${VALID_STATUSES.join(', ')}`
+    };
+  }
+
+  const result = db
+    .prepare('UPDATE orders SET status = ? WHERE id = ?')
+    .run(normalizedStatus, id);
+
+  if (result.changes === 0) {
+    return {
+      error: 'ORDER_NOT_FOUND',
+      message: `Order with ID ${id} does not exist`
+    };
+  }
+
+  const updatedOrder = getOrderById(id);
+
+  // Push real-time update through WebSocket
+  notifyOrderStatusChange(updatedOrder);
+
+  return { order: updatedOrder };
 }

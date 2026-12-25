@@ -3,6 +3,8 @@ import productRoutes from "./routes/product.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import { createHandler } from "graphql-http/lib/use/express";
 import { schema, rootValue } from "./graphql/schema.js";
+import http from "node:http";
+import { initWebSocketServer } from "./realtime/ws.service.js";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -55,11 +57,16 @@ app.use((err, req, res, next) => {
       message: "Something went wrong on the server",
     },
   });
+}); // تغليف Express داخل HTTP Server لربط WebSocket على نفس البورت
+const server = http.createServer(app);
+initWebSocketServer(server);
+
+server.on("error", (err) => {
+  console.error(`Failed to start server on port ${PORT}:`, err.message);
+  process.exit(1);
 });
-app.listen(PORT, (err) => {
-  if (err) {
-    console.error(`Failed to start server on port ${PORT}:`, err.message);
-    process.exit(1);
-  }
+
+server.listen(PORT, () => {
   console.log(`Mini Store server running on http://localhost:${PORT}`);
+  console.log(`WebSocket server ready on ws://localhost:${PORT}/ws`);
 });
