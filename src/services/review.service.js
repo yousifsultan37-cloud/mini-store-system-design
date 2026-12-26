@@ -1,25 +1,30 @@
-import db from '../db/database.js';
+import db from "../db/database.js";
+import { sanitizeText } from "../utils/sanitize.js";
 
-export function getReviewsByProductId(productId) {
-  return db
-    .prepare(
-      `SELECT id, product_id AS productId, user_name AS userName, rating, comment
-       FROM reviews
-       WHERE product_id = ?`
-    )
-    .all(productId);
-}
+// اترك getReviewsByProductId كما هي بدون أي تعديل
 
 export function createReview({ productId, userName, rating, comment }) {
+  // XSS Sanitization
+  const safeName = sanitizeText(userName);
+  const safeComment = sanitizeText(comment || "");
+
   const result = db
-    .prepare('INSERT INTO reviews (product_id, user_name, rating, comment) VALUES (?, ?, ?, ?)')
-    .run(productId, userName.trim(), Number(rating), comment ? comment.trim() : '');
+    .prepare(
+      `INSERT INTO reviews (product_id, user_name, rating, comment)
+       VALUES (?, ?, ?, ?)`,
+    )
+    .run(productId, safeName, Number(rating), safeComment);
 
   return db
     .prepare(
-      `SELECT id, product_id AS productId, user_name AS userName, rating, comment
+      `SELECT
+        id,
+        product_id AS productId,
+        user_name AS userName,
+        rating,
+        comment
        FROM reviews
-       WHERE id = ?`
+       WHERE id = ?`,
     )
     .get(Number(result.lastInsertRowid));
 }

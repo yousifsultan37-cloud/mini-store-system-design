@@ -1,25 +1,22 @@
-import express from "express";
-
+import { Router } from 'express';
 import {
   listProducts,
   getProduct,
   addProduct,
-  checkProductStock,
-} from "../controllers/product.controller.js";
+  checkProductStock
+} from '../controllers/product.controller.js';
+import { listProductReviews, addProductReview } from '../controllers/review.controller.js';
+import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 
-import {
-  authenticate,
-  authorize,
-} from "../middlewares/auth.middleware.js";
+const router = Router();
 
-const router = express.Router();
+router.get('/', listProducts);
+router.get('/:id/stock-check', checkProductStock);
+router.get('/:id', getProduct);
+router.post('/', authenticate, authorize('admin'), addProduct);
 
-// Public Routes
-router.get("/", listProducts);
-router.get("/:id/stock-check", checkProductStock);
-router.get("/:id", getProduct);
-
-// Admin Only
-router.post("/", authenticate, authorize("admin"), addProduct);
+// Nested Resource: Reviews
+router.get('/:id/reviews', listProductReviews);
+router.post('/:id/reviews', addProductReview);
 
 export default router;

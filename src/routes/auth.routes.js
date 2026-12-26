@@ -1,9 +1,16 @@
 import { Router } from 'express';
 import { register, login } from '../controllers/auth.controller.js';
+import { createRateLimiter } from '../middlewares/rateLimit.middleware.js';
 
 const router = Router();
 
+const loginRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 5,
+  message: 'Too many login attempts. Please wait a minute before trying again.'
+});
+
 router.post('/register', register);
-router.post('/login', login);
+router.post('/login', loginRateLimiter, login);
 
 export default router;

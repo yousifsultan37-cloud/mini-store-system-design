@@ -7,12 +7,39 @@ import orderRoutes from "./routes/order.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import { schema, rootValue } from "./graphql/schema.js";
 import { initWebSocketServer } from "./realtime/ws.service.js";
+import cors from "cors";
+import helmet from "helmet";
+import { createRateLimiter } from "./middlewares/rateLimit.middleware.js";
 
 // 2. إنشاء app والـ Middlewares العامة
 const app = express();
 const PORT = process.env.PORT || 3000;
+// الثقة في أول Proxy (الـ Load Balancer) لقراءة IP العميل الحقيقي من X-Forwarded-For
+app.set("trust proxy", 1);
 
-app.use(express.json());
+// 1. Security Headers (يضيف CSP و nosniff ويخفي X-Powered-By: Express)
+app.use(helmet());
+
+// 2. CORS بـ Whitelist محددة (بدل '*' المفتوحة)
+const ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3000"];
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // السماح للطلبات بدون Origin (مثل Thunder Client / curl / Server-to-Server) أو من القائمة المسموحة
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) {
+        return callback(null, true);
+      }
+      // عدم إرسال هيدر Access-Control-Allow-Origin فيقوم المتصفح بحجب القراءة
+      return callback(null, false);
+    },
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
+
+// 3. حد عام للـ API (20 طلب/دقيقة لكل IP) وتحديد حجم الـ JSON لمنع إغراق الذاكرة
+app.use("/api/", createRateLimiter({ windowMs: 60_000, maxRequests: 20 }));
+app.use(express.json({ limit: "100kb" }));
 
 app.use((req, res, next) => {
   res.setHeader("X-Served-By", `server-${PORT}`);
