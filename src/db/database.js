@@ -1,12 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
+import bcrypt from "bcryptjs";
 
 const db = new DatabaseSync("store.db");
 
 // تفعيل فحص العلاقات (Foreign Keys)
 db.exec("PRAGMA foreign_keys = ON;");
-db.exec("PRAGMA foreign_keys = ON;");
-db.exec("PRAGMA journal_mode = WAL;"); // يسمح بالقراءة والكتابة المتزامنة
-db.exec("PRAGMA busy_timeout = 5000;"); // ينتظر حتى 5 ثوانٍ لو الملف مشغول بعملية كتابة
+db.exec("PRAGMA journal_mode = WAL;");
+db.exec("PRAGMA busy_timeout = 5000;");
+
 // إنشاء الجداول لو مش موجودة
 db.exec(`
   CREATE TABLE IF NOT EXISTS products (
@@ -55,6 +56,15 @@ db.exec(`
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'customer',
+    created_at TEXT NOT NULL
+  );
 `);
 
 // إدخال بيانات أولية (Seed) مرة واحدة فقط لو الجدول فاضي
@@ -64,6 +74,7 @@ if (count === 0) {
   const insertProduct = db.prepare(
     "INSERT INTO products (name, price, category, stock) VALUES (?, ?, ?, ?)",
   );
+
   insertProduct.run("Mechanical Keyboard", 80, "electronics", 15);
   insertProduct.run("Wireless Mouse", 35, "electronics", 40);
   insertProduct.run("Desk Lamp", 25, "home", 0);
@@ -73,8 +84,35 @@ if (count === 0) {
   const insertReview = db.prepare(
     "INSERT INTO reviews (product_id, user_name, rating, comment) VALUES (?, ?, ?, ?)",
   );
+
   insertReview.run(1, "Ahmed", 5, "Great tactile keys");
   insertReview.run(1, "Sara", 4, "A bit loud, but solid build");
+}
+
+// Migration آمنة: إضافة عمود user_id لجدول orders لو مش موجود
+const orderColumns = db.prepare("PRAGMA table_info(orders)").all();
+
+if (!orderColumns.some((col) => col.name === "user_id")) {
+  db.exec("ALTER TABLE orders ADD COLUMN user_id INTEGER;");
+}
+
+// إنشاء حساب Admin افتراضي مرة واحدة فقط للاختبار
+const existingAdmin = db
+  .prepare("SELECT id FROM users WHERE email = ?")
+  .get("admin@ministore.com");
+
+if (!existingAdmin) {
+  const adminHash = bcrypt.hashSync("Admin123!", 10);
+
+  db.prepare(
+    `INSERT INTO users (name, email, password_hash, role, created_at)
+     VALUES (?, ?, ?, 'admin', ?)`,
+  ).run(
+    "Store Admin",
+    "admin@ministore.com",
+    adminHash,
+    new Date().toISOString(),
+  );
 }
 
 export default db;

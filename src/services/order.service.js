@@ -14,7 +14,14 @@ const VALID_STATUSES = [
 export function getOrderById(id) {
   const order = db
     .prepare(
-      "SELECT id, total_price AS totalPrice, status, created_at AS createdAt FROM orders WHERE id = ?",
+      `SELECT
+        id,
+        user_id AS userId,
+        total_price AS totalPrice,
+        status,
+        created_at AS createdAt
+       FROM orders
+       WHERE id = ?`,
     )
     .get(id);
 
@@ -22,7 +29,11 @@ export function getOrderById(id) {
 
   const items = db
     .prepare(
-      `SELECT product_id AS productId, product_name AS name, unit_price AS unitPrice, quantity
+      `SELECT
+        product_id AS productId,
+        product_name AS name,
+        unit_price AS unitPrice,
+        quantity
        FROM order_items
        WHERE order_id = ?`,
     )
@@ -31,7 +42,7 @@ export function getOrderById(id) {
   return { ...order, items };
 }
 
-export function createOrder({ items }) {
+export function createOrder({ items, userId }) {
   db.exec("BEGIN");
 
   try {
@@ -76,17 +87,26 @@ export function createOrder({ items }) {
 
     const createdAt = new Date().toISOString();
 
+    // Create order with userId
     const orderResult = db
       .prepare(
-        "INSERT INTO orders (total_price, status, created_at) VALUES (?, ?, ?)",
+        `INSERT INTO orders (user_id, total_price, status, created_at)
+         VALUES (?, ?, ?, ?)`,
       )
-      .run(totalPrice, "PENDING", createdAt);
+      .run(userId, totalPrice, "PENDING", createdAt);
 
     const orderId = Number(orderResult.lastInsertRowid);
 
+    // Insert order items
     const insertItem = db.prepare(
-      `INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO order_items (
+        order_id,
+        product_id,
+        product_name,
+        unit_price,
+        quantity
+      )
+      VALUES (?, ?, ?, ?, ?)`,
     );
 
     for (const item of resolvedItems) {
@@ -99,8 +119,8 @@ export function createOrder({ items }) {
       );
     }
 
-    // Transactional Outbox: حفظ الطلب ووضع المهمة في الطابور داخل نفس الـ Transaction
-    // عشان نضمن إن الطلب ما يتحفظش من غير ما تتحط مهمته في الطابور
+    // Transactional Outbox
+    // Save the job in the same transaction as the order.
     enqueueJob("FULFILL_ORDER", { orderId });
 
     db.exec("COMMIT");

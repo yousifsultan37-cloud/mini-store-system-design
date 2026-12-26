@@ -1,3 +1,5 @@
+import express from "express";
+
 import {
   listProducts,
   getProduct,
@@ -5,17 +7,19 @@ import {
   checkProductStock,
 } from "../controllers/product.controller.js";
 
-// باقي الـ imports الموجودة عندك تظل كما هي
-
-import express from "express";
+import {
+  authenticate,
+  authorize,
+} from "../middlewares/auth.middleware.js";
 
 const router = express.Router();
 
+// Public Routes
 router.get("/", listProducts);
-router.get("/:id", getProduct);
-router.post("/", addProduct);
-
-// Check product stock via gRPC
 router.get("/:id/stock-check", checkProductStock);
+router.get("/:id", getProduct);
+
+// Admin Only
+router.post("/", authenticate, authorize("admin"), addProduct);
 
 export default router;
