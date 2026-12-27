@@ -1,4 +1,3 @@
-// 1. الـ Imports كلها فوق بس
 import http from "node:http";
 import express from "express";
 import { createHandler } from "graphql-http/lib/use/express";
@@ -10,26 +9,32 @@ import { initWebSocketServer } from "./realtime/ws.service.js";
 import cors from "cors";
 import helmet from "helmet";
 import { createRateLimiter } from "./middlewares/rateLimit.middleware.js";
+import {
+  isValidInternalKey,
+  optionalAuthenticate,
+} from "./middlewares/auth.middleware.js";
 
 // 2. إنشاء app والـ Middlewares العامة
 const app = express();
 const PORT = process.env.PORT || 3000;
+
 // الثقة في أول Proxy (الـ Load Balancer) لقراءة IP العميل الحقيقي من X-Forwarded-For
 app.set("trust proxy", 1);
 
-// 1. Security Headers (يضيف CSP و nosniff ويخفي X-Powered-By: Express)
+// 1. Security Headers
 app.use(helmet());
 
-// 2. CORS بـ Whitelist محددة (بدل '*' المفتوحة)
+// 2. CORS بـ Whitelist محددة
 const ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3000"];
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      // السماح للطلبات بدون Origin (مثل Thunder Client / curl / Server-to-Server) أو من القائمة المسموحة
+      // السماح للطلبات بدون Origin أو من القائمة المسموحة
       if (!origin || ALLOWED_ORIGINS.includes(origin)) {
         return callback(null, true);
       }
-      // عدم إرسال هيدر Access-Control-Allow-Origin فيقوم المتصفح بحجب القراءة
+
       return callback(null, false);
     },
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
@@ -37,8 +42,15 @@ app.use(
   }),
 );
 
-// 3. حد عام للـ API (20 طلب/دقيقة لكل IP) وتحديد حجم الـ JSON لمنع إغراق الذاكرة
-app.use("/api/", createRateLimiter({ windowMs: 60_000, maxRequests: 20 }));
+// 3. Rate Limiter عام للـ API و GraphQL
+const apiRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+  skip: (req) => isValidInternalKey(req.headers["x-internal-api-key"]),
+});
+
+app.use("/api/", apiRateLimiter);
+
 app.use(express.json({ limit: "100kb" }));
 
 app.use((req, res, next) => {
@@ -56,13 +68,23 @@ app.get("/health", (req, res) => {
   });
 });
 
-app.use("/api/v1/auth", authRoutes); // <-- مكانه الصحيح هنا
+app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/products", productRoutes);
 app.use("/api/v1/orders", orderRoutes);
 
-app.all("/graphql", createHandler({ schema, rootValue }));
+// GraphQL Endpoint (محمي بـ Rate Limiting + تمرير المستخدم عبر Context)
+app.all(
+  "/graphql",
+  apiRateLimiter,
+  optionalAuthenticate,
+  createHandler({
+    schema,
+    rootValue,
+    context: (req) => ({ user: req.raw?.user || null }),
+  }),
+);
 
-// 4. بعدهم 404 Catch-all والـ Global Error Handler وتشغيل السيرفر زي ما هما
+// 4. 404 Catch-all
 app.use((req, res) => {
   res.status(404).json({
     status: "error",
@@ -73,9 +95,10 @@ app.use((req, res) => {
   });
 });
 
-// معالجة الأخطاء غير المتوقعة في السيرفر (500 Global Error Handler)
+// Global Error Handler
 app.use((err, req, res, next) => {
   console.error("Unexpected Server Error:", err);
+
   res.status(500).json({
     status: "error",
     error: {
@@ -83,8 +106,11 @@ app.use((err, req, res, next) => {
       message: "Something went wrong on the server",
     },
   });
-}); // تغليف Express داخل HTTP Server لربط WebSocket على نفس البورت
+});
+
+// HTTP Server + WebSocket
 const server = http.createServer(app);
+
 initWebSocketServer(server);
 
 server.on("error", (err) => {

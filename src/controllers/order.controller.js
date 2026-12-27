@@ -26,10 +26,11 @@ export function getOrder(req, res) {
   }
 
   // Resource Ownership / ABAC
-  // لا يُسمح برؤية الطلب إلا لصاحبه أو للأدمن
+  // لا يُسمح برؤية الطلب إلا لصاحبه أو للأدمن أو النظام
   if (
     req.user.role !== "admin" &&
-    Number(order.userId) !== Number(req.user.id)
+    req.user.role !== "system" &&
+    order.userId !== req.user.id
   ) {
     return res.status(403).json({
       status: "error",

@@ -1,11 +1,15 @@
 import { Router } from 'express';
 import { getOrder, placeOrder, changeOrderStatus } from '../controllers/order.controller.js';
-import { authenticate, authorize } from '../middlewares/auth.middleware.js';
+import {
+  authenticate,
+  authenticateServiceOrUser,
+  authorize
+} from '../middlewares/auth.middleware.js';
 
 const router = Router();
 
-router.get('/:id', authenticate, getOrder);
+router.get('/:id', authenticateServiceOrUser, getOrder);
 router.post('/', authenticate, placeOrder);
-router.patch('/:id/status', authenticate, authorize('admin'), changeOrderStatus);
+router.patch('/:id/status', authenticateServiceOrUser, authorize('admin', 'system'), changeOrderStatus);
 
 export default router;

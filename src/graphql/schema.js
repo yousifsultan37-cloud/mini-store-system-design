@@ -70,7 +70,14 @@ export const rootValue = {
     return attachReviewsResolver(product);
   },
 
-  addReview: ({ input }) => {
+  addReview: ({ input }, context) => {
+    // Authentication Check
+    if (!context?.user) {
+      throw new GraphQLError('Authentication required to add a review', {
+        extensions: { code: 'UNAUTHENTICATED', httpStatus: 401 }
+      });
+    }
+
     const { productId, userName, rating, comment } = input;
 
     if (!productService.getProductById(productId)) {
@@ -87,4 +94,4 @@ export const rootValue = {
 
     return reviewService.createReview({ productId, userName, rating, comment });
   }
-};       
+};
