@@ -1,60 +1,67 @@
+const STATE_SERVER_URL = process.env.STATE_SERVER_URL || 'http://localhost:4000';
+const INTERNAL_API_KEY =
+  process.env.INTERNAL_API_KEY || 'dev-only-internal-worker-key-change-in-prod';
+
 export function createRateLimiter({
+  name = 'default',
   windowMs = 60_000,
   maxRequests = 20,
   message,
   skip,
+  failClosed = false
 } = {}) {
-  // Map<clientIp, number[]> لتخزين أوقات الطلبات
-  const requestsLog = new Map();
-
-  return (req, res, next) => {
-    // تخطي Rate Limiting للخدمات المستثناة
-    if (typeof skip === "function" && skip(req)) {
+  return async (req, res, next) => {
+    if (typeof skip === 'function' && skip(req)) {
       return next();
     }
 
-    const key = req.ip || req.socket.remoteAddress || "unknown";
-    const now = Date.now();
-    const windowStart = now - windowMs;
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${name}:${clientIp}`;
 
-    // Sliding Window: الاحتفاظ بالطلبات خلال آخر windowMs فقط
-    const timestamps = (requestsLog.get(key) || []).filter(
-      (ts) => ts > windowStart,
-    );
-
-    if (timestamps.length >= maxRequests) {
-      const oldestInWindow = timestamps[0];
-      const retryAfterSeconds = Math.ceil(
-        (oldestInWindow + windowMs - now) / 1000,
-      );
-
-      res.setHeader(
-        "Retry-After",
-        String(Math.max(1, retryAfterSeconds)),
-      );
-      res.setHeader("X-RateLimit-Limit", String(maxRequests));
-      res.setHeader("X-RateLimit-Remaining", "0");
-
-      return res.status(429).json({
-        status: "error",
-        error: {
-          code: "TOO_MANY_REQUESTS",
-          message:
-            message ||
-            `Rate limit exceeded. Try again in ${retryAfterSeconds} seconds.`,
+    try {
+      const response = await fetch(`${STATE_SERVER_URL}/ratelimit/check`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-internal-api-key': INTERNAL_API_KEY
         },
+        body: JSON.stringify({ key, windowMs, maxRequests }),
+        signal: AbortSignal.timeout(200)
       });
+
+      if (!response.ok) {
+        throw new Error(`State server returned HTTP ${response.status}`);
+      }
+
+      const result = await response.json();
+
+      res.setHeader('X-RateLimit-Limit', String(result.limit));
+      res.setHeader('X-RateLimit-Remaining', String(result.remaining));
+
+      if (!result.allowed) {
+        res.setHeader('Retry-After', String(result.retryAfterSeconds));
+        return res.status(429).json({
+          status: 'error',
+          error: {
+            code: 'TOO_MANY_REQUESTS',
+            message: message || `Rate limit exceeded. Try again in ${result.retryAfterSeconds} seconds.`
+          }
+        });
+      }
+
+      next();
+    } catch (err) {
+      if (failClosed) {
+        return res.status(503).json({
+          status: 'error',
+          error: {
+            code: 'RATE_LIMITER_UNAVAILABLE',
+            message: 'Security rate limiter is temporarily unavailable'
+          }
+        });
+      }
+      console.warn(`[RATE-LIMIT FAIL-OPEN] (${name}) State server unreachable: ${err.message}`);
+      next();
     }
-
-    timestamps.push(now);
-    requestsLog.set(key, timestamps);
-
-    res.setHeader("X-RateLimit-Limit", String(maxRequests));
-    res.setHeader(
-      "X-RateLimit-Remaining",
-      String(maxRequests - timestamps.length),
-    );
-
-    next();
   };
 }

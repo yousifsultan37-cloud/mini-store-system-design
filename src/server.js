@@ -44,6 +44,7 @@ app.use(
 
 // 3. Rate Limiter عام للـ API و GraphQL
 const apiRateLimiter = createRateLimiter({
+  name: "api",
   windowMs: 60_000,
   maxRequests: 20,
   skip: (req) => isValidInternalKey(req.headers["x-internal-api-key"]),

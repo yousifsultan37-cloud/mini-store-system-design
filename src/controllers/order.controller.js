@@ -1,3 +1,4 @@
+
 import * as orderService from "../services/order.service.js";
 
 export function getOrder(req, res) {
@@ -47,7 +48,7 @@ export function getOrder(req, res) {
   });
 }
 
-export function placeOrder(req, res) {
+export async function placeOrder(req, res) {
   const { items } = req.body;
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -78,7 +79,7 @@ export function placeOrder(req, res) {
   }
 
   // Create order and associate it with the authenticated user
-  const result = orderService.createOrder({
+  const result = await orderService.createOrder({
     items,
     userId: req.user.id,
   });

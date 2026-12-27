@@ -1,3 +1,4 @@
+
 import db from "../db/database.js";
 import * as productService from "./product.service.js";
 import { notifyOrderStatusChange } from "../realtime/ws.service.js";
@@ -42,11 +43,13 @@ export function getOrderById(id) {
   return { ...order, items };
 }
 
-export function createOrder({ items, userId }) {
+export async function createOrder({ items, userId }) {
+  let orderId;
+  let resolvedItems = [];
+
   db.exec("BEGIN");
 
   try {
-    const resolvedItems = [];
     let totalPrice = 0;
 
     for (const item of items) {
@@ -95,7 +98,7 @@ export function createOrder({ items, userId }) {
       )
       .run(userId, totalPrice, "PENDING", createdAt);
 
-    const orderId = Number(orderResult.lastInsertRowid);
+    orderId = Number(orderResult.lastInsertRowid);
 
     // Insert order items
     const insertItem = db.prepare(
@@ -124,12 +127,17 @@ export function createOrder({ items, userId }) {
     enqueueJob("FULFILL_ORDER", { orderId });
 
     db.exec("COMMIT");
-
-    return { order: getOrderById(orderId) };
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;
   }
+
+  // Invalidate centralized cache only after successful COMMIT
+  for (const item of resolvedItems) {
+    await productService.invalidateProductCache(item.productId);
+  }
+
+  return { order: getOrderById(orderId) };
 }
 
 export function updateOrderStatus(id, status) {

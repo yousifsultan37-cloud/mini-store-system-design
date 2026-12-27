@@ -69,9 +69,9 @@ export function createProduct({ name, price, category, stock = 0 }) {
 }
 
 // 4. Cached Product Lookup
-export function getProductByIdCached(id) {
+export async function getProductByIdCached(id) {
   const cacheKey = `product:${id}`;
-  const cachedProduct = cache.get(cacheKey);
+  const cachedProduct = await cache.get(cacheKey);
 
   if (cachedProduct) {
     console.log(`[CACHE HIT] ${cacheKey}`);
@@ -82,14 +82,20 @@ export function getProductByIdCached(id) {
   const product = getProductById(id);
 
   if (product) {
-    // Cache for 30 seconds
-    cache.set(cacheKey, product, 30);
+    await cache.set(cacheKey, product, 30);
   }
 
   return { product, cacheStatus: 'MISS' };
 }
 
-// 5. Atomic Stock Update + Cache Invalidation
+// 5. Cache Invalidation
+export async function invalidateProductCache(id) {
+  const cacheKey = `product:${id}`;
+  await cache.del(cacheKey);
+  console.log(`[CACHE INVALIDATED] ${cacheKey}`);
+}
+
+// 6. Atomic Stock Update
 export function decrementStock(id, quantity) {
   const result = db
     .prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?')
@@ -107,12 +113,6 @@ export function decrementStock(id, quantity) {
       available: product.stock
     };
   }
-
-  // Invalidate cached product after stock update
-  const cacheKey = `product:${id}`;
-  cache.del(cacheKey);
-
-  console.log(`[CACHE INVALIDATED] ${cacheKey}`);
 
   return { product: getProductById(id) };
 }
