@@ -7,7 +7,7 @@ import db from "../db/database.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROTO_PATH = path.join(__dirname, "inventory.proto");
 const GRPC_PORT = process.env.GRPC_PORT || 50051;
-
+const GRPC_BIND_ADDR = process.env.GRPC_BIND_ADDR || `0.0.0.0:${GRPC_PORT}`;
 // تحميل ملف .proto (defaults: true مهم لأن proto3 يحذف القيم الافتراضية مثل 0 و false)
 const packageDef = protoLoader.loadSync(PROTO_PATH, {
   keepCase: false, // يحول product_id تلقائياً إلى productId في JavaScript
@@ -22,6 +22,7 @@ const proto = grpc.loadPackageDefinition(packageDef).inventory;
 // تنفيذ الدالة المعرّفة في العقد: CheckStock
 function checkStock(call, callback) {
   const { productId, quantity } = call.request;
+
   console.log(
     `[gRPC Inventory Server] CheckStock called: productId=${productId}, quantity=${quantity}`,
   );
@@ -45,6 +46,7 @@ function checkStock(call, callback) {
   }
 
   const available = product.stock >= quantity;
+
   callback(null, {
     available,
     currentStock: product.stock,
@@ -60,13 +62,16 @@ server.addService(proto.InventoryService.service, { CheckStock: checkStock });
 
 // createInsecure() للتجربة المحلية فقط؛ في الإنتاج يُستخدم TLS (تشفير)
 server.bindAsync(
-  `0.0.0.0:${GRPC_PORT}`,
+  GRPC_BIND_ADDR,
   grpc.ServerCredentials.createInsecure(),
   (err, port) => {
     if (err) {
       console.error("Failed to start gRPC Inventory Server:", err.message);
       process.exit(1);
     }
-    console.log(`gRPC Inventory Microservice running on localhost:${port}`);
+
+    console.log(
+      `gRPC Inventory Microservice running on ${GRPC_BIND_ADDR} (port ${port})`,
+    );
   },
 );

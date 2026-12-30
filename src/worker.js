@@ -1,6 +1,7 @@
 import { ackJob, claimNextJob, failJob } from "./queue/queue.service.js";
 
-const API_URL = process.env.API_URL || "http://localhost:3000";
+const API_BASE_URL = process.env.API_BASE_URL || "http://localhost:3000";
+
 const INTERNAL_API_KEY =
   process.env.INTERNAL_API_KEY || "dev-only-internal-worker-key-change-in-prod";
 
@@ -8,12 +9,13 @@ const INTERNAL_HEADERS = {
   "Content-Type": "application/json",
   "x-internal-api-key": INTERNAL_API_KEY,
 };
+
 const POLL_INTERVAL_MS = 1000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function updateOrderStatusViaApi(orderId, status) {
-  const res = await fetch(`${API_URL}/api/v1/orders/${orderId}/status`, {
+  const res = await fetch(`${API_BASE_URL}/api/v1/orders/${orderId}/status`, {
     method: "PATCH",
     headers: INTERNAL_HEADERS,
     body: JSON.stringify({ status }),
@@ -23,6 +25,7 @@ async function updateOrderStatusViaApi(orderId, status) {
     throw new Error(`API responded with ${res.status}`);
   }
 }
+
 async function processOrderJob(job) {
   const { orderId } = job.payload;
 
@@ -31,7 +34,7 @@ async function processOrderJob(job) {
   );
 
   // 1. Idempotency Check: التأكد إن الطلب ما اتعالجش قبل كده
-  const checkRes = await fetch(`${API_URL}/api/v1/orders/${orderId}`, {
+  const checkRes = await fetch(`${API_BASE_URL}/api/v1/orders/${orderId}`, {
     headers: INTERNAL_HEADERS,
   });
 
@@ -75,14 +78,17 @@ async function pollQueue() {
   if (!job) return;
 
   isBusy = true;
+
   try {
     if (job.type === "FULFILL_ORDER") {
       await processOrderJob(job);
     }
+
     ackJob(job.id);
     console.log(`[WORKER] ACK Job #${job.id} -> COMPLETED\n`);
   } catch (err) {
     const result = failJob(job.id, err.message);
+
     if (result?.status === "DEAD_LETTER") {
       console.error(
         `[WORKER] Job #${job.id} failed (${result.attempts}/${result.maxAttempts}) -> MOVED TO DEAD_LETTER QUEUE (${err.message})\n`,
@@ -100,4 +106,5 @@ async function pollQueue() {
 console.log(
   `[WORKER] Started. Polling SQLite queue every ${POLL_INTERVAL_MS}ms...`,
 );
+
 setInterval(pollQueue, POLL_INTERVAL_MS);

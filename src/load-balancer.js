@@ -1,13 +1,44 @@
 import http from "node:http";
 
-const LB_PORT = 3000;
+const LB_PORT = Number(process.env.LB_PORT || 3000);
+const DEFAULT_UPSTREAMS = "localhost:3001,localhost:3002,localhost:3003";
 
-// قائمة السيرفرات الخلفية
-const servers = [
-  { host: "localhost", port: 3001, healthy: true },
-  { host: "localhost", port: 3002, healthy: true },
-  { host: "localhost", port: 3003, healthy: true },
-];
+function parseUpstreamServers(raw) {
+  const parsed = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const parts = entry.split(":");
+      const host = parts[0];
+      const port = Number(parts[1]);
+
+      if (
+        parts.length !== 2 ||
+        !host ||
+        !Number.isInteger(port) ||
+        port < 1 ||
+        port > 65535
+      ) {
+        throw new Error(
+          `Invalid UPSTREAM_SERVERS entry "${entry}". Expected "host:port"`,
+        );
+      }
+
+      return { host, port, healthy: true };
+    });
+
+  if (parsed.length === 0) {
+    throw new Error("UPSTREAM_SERVERS must contain at least one host:port");
+  }
+
+  return parsed;
+}
+
+// قائمة السيرفرات الخلفية (تُقرأ من البيئة لـ Docker أو تبقى localhost محلياً)
+const servers = parseUpstreamServers(
+  process.env.UPSTREAM_SERVERS || DEFAULT_UPSTREAMS,
+);
 
 let currentIndex = 0;
 
@@ -27,9 +58,10 @@ function checkServerHealth(server) {
 
       if (isNowHealthy !== server.healthy) {
         console.log(
-          `[HEALTH] Server :${server.port} is now ${
-            isNowHealthy ? "UP" : "DOWN"
-          }`,
+          "[HEALTH] Server %s:%s is now %s",
+          server.host,
+          server.port,
+          isNowHealthy ? "UP" : "DOWN",
         );
 
         server.healthy = isNowHealthy;
@@ -39,7 +71,11 @@ function checkServerHealth(server) {
 
   req.on("error", () => {
     if (server.healthy) {
-      console.log(`[HEALTH] Server :${server.port} is now DOWN`);
+      console.log(
+        "[HEALTH] Server %s:%s is now DOWN",
+        server.host,
+        server.port,
+      );
       server.healthy = false;
     }
   });
@@ -51,7 +87,9 @@ function checkServerHealth(server) {
 
 // تشغيل الفحص كل 5 ثوانٍ وفوراً عند البداية
 function runHealthChecks() {
-  servers.forEach(checkServerHealth);
+  for (const server of servers) {
+    checkServerHealth(server);
+  }
 }
 
 runHealthChecks();
@@ -90,7 +128,13 @@ const lbServer = http.createServer((clientReq, clientRes) => {
     );
   }
 
-  console.log(`[LB] ${clientReq.method} ${clientReq.url} -> :${target.port}`);
+  console.log(
+    "[LB] %s %s -> %s:%s",
+    clientReq.method,
+    clientReq.url,
+    target.host,
+    target.port,
+  );
 
   const proxyReq = http.request(
     {
@@ -98,7 +142,6 @@ const lbServer = http.createServer((clientReq, clientRes) => {
       port: target.port,
       path: clientReq.url,
       method: clientReq.method,
-
       // تمرير IP الحقيقي للعميل
       headers: {
         ...clientReq.headers,
@@ -114,7 +157,11 @@ const lbServer = http.createServer((clientReq, clientRes) => {
   proxyReq.on("error", () => {
     target.healthy = false;
 
-    console.log(`[LB ERROR] Failed forwarding to :${target.port}, marked DOWN`);
+    console.log(
+      "[LB ERROR] Failed forwarding to %s:%s, marked DOWN",
+      target.host,
+      target.port,
+    );
 
     if (!clientRes.headersSent) {
       clientRes.writeHead(502, {
@@ -136,6 +183,19 @@ const lbServer = http.createServer((clientReq, clientRes) => {
   clientReq.pipe(proxyReq);
 });
 
+lbServer.on("error", (err) => {
+  console.error(
+    "Failed to start Load Balancer on port %s: %s",
+    LB_PORT,
+    err.message,
+  );
+  process.exit(1);
+});
+
 lbServer.listen(LB_PORT, () => {
-  console.log(`Load Balancer running on http://localhost:${LB_PORT}`);
+  console.log("Load Balancer running on http://localhost:%s", LB_PORT);
+  console.log(
+    "Upstreams: %s",
+    servers.map((s) => `${s.host}:${s.port}`).join(", "),
+  );
 });

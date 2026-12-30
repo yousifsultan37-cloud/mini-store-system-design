@@ -5,7 +5,9 @@ import protoLoader from "@grpc/proto-loader";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROTO_PATH = path.join(__dirname, "inventory.proto");
-const INVENTORY_ADDR = process.env.INVENTORY_GRPC_ADDR || "localhost:50051";
+
+const GRPC_INVENTORY_ADDR =
+  process.env.GRPC_INVENTORY_ADDR || "localhost:50051";
 
 const packageDef = protoLoader.loadSync(PROTO_PATH, {
   keepCase: false,
@@ -18,7 +20,7 @@ const packageDef = protoLoader.loadSync(PROTO_PATH, {
 const proto = grpc.loadPackageDefinition(packageDef).inventory;
 
 const client = new proto.InventoryService(
-  INVENTORY_ADDR,
+  GRPC_INVENTORY_ADDR,
   grpc.credentials.createInsecure(),
 );
 

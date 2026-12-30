@@ -1,7 +1,15 @@
+import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
 
 const DB_PATH = process.env.DB_PATH || "store.db";
+
+// التأكد من وجود مجلد قاعدة البيانات قبل فتحها
+if (DB_PATH !== ":memory:") {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+}
+
 const db = new DatabaseSync(DB_PATH);
 
 // تفعيل فحص العلاقات (Foreign Keys)
