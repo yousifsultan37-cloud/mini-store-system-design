@@ -1,19 +1,23 @@
-const STATE_SERVER_URL = process.env.STATE_SERVER_URL || 'http://localhost:4000';
+const STATE_SERVER_URL =
+  process.env.STATE_SERVER_URL || "http://localhost:4000";
 const INTERNAL_API_KEY =
-  process.env.INTERNAL_API_KEY || 'dev-only-internal-worker-key-change-in-prod';
+  process.env.INTERNAL_API_KEY || "dev-only-internal-worker-key-change-in-prod";
 
 const HEADERS = {
-  'Content-Type': 'application/json',
-  'x-internal-api-key': INTERNAL_API_KEY
+  "Content-Type": "application/json",
+  "x-internal-api-key": INTERNAL_API_KEY,
 };
 
 class CentralizedCache {
   async get(key) {
     try {
-      const res = await fetch(`${STATE_SERVER_URL}/cache/${encodeURIComponent(key)}`, {
-        headers: HEADERS,
-        signal: AbortSignal.timeout(200) // مهلة قصيرة جداً لمنع إبطاء الطلب لو الكاش معلق
-      });
+      const res = await fetch(
+        `${STATE_SERVER_URL}/cache/${encodeURIComponent(key)}`,
+        {
+          headers: HEADERS,
+          signal: AbortSignal.timeout(200), // مهلة قصيرة جداً لمنع إبطاء الطلب لو الكاش معلق
+        },
+      );
       if (!res.ok) return null;
       const data = await res.json();
       return data.hit ? data.value : null;
@@ -27,10 +31,10 @@ class CentralizedCache {
   async set(key, value, ttlSeconds = 30) {
     try {
       await fetch(`${STATE_SERVER_URL}/cache/${encodeURIComponent(key)}`, {
-        method: 'PUT',
+        method: "PUT",
         headers: HEADERS,
         body: JSON.stringify({ value, ttlSeconds }),
-        signal: AbortSignal.timeout(200)
+        signal: AbortSignal.timeout(200),
       });
     } catch {
       console.warn(`[CACHE FAIL-OPEN] State server unreachable for SET ${key}`);
@@ -40,9 +44,9 @@ class CentralizedCache {
   async del(key) {
     try {
       await fetch(`${STATE_SERVER_URL}/cache/${encodeURIComponent(key)}`, {
-        method: 'DELETE',
+        method: "DELETE",
         headers: HEADERS,
-        signal: AbortSignal.timeout(200)
+        signal: AbortSignal.timeout(200),
       });
     } catch {
       console.warn(`[CACHE FAIL-OPEN] State server unreachable for DEL ${key}`);

@@ -1,34 +1,38 @@
+import { cache } from "../cache/cache.service.js";
+import db from "../db/database.js";
 
-import db from '../db/database.js';
-import { cache } from '../cache/cache.service.js';
-
-export function getAllProducts({ category, inStock, sort, page = 1, limit = 10 }) {
+export function getAllProducts({
+  category,
+  inStock,
+  sort,
+  page = 1,
+  limit = 10,
+}) {
   const conditions = [];
   const params = [];
 
   // 1. Filtering باستخدام Parameterized Queries
   if (category) {
-    conditions.push('LOWER(category) = LOWER(?)');
+    conditions.push("LOWER(category) = LOWER(?)");
     params.push(category);
   }
 
-  if (inStock === 'true') {
-    conditions.push('stock > 0');
+  if (inStock === "true") {
+    conditions.push("stock > 0");
   }
 
-  const whereClause = conditions.length > 0
-    ? `WHERE ${conditions.join(' AND ')}`
-    : '';
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   // 2. Sorting باستخدام Whitelist
-  let orderClause = 'ORDER BY id ASC';
+  let orderClause = "ORDER BY id ASC";
 
   if (sort) {
-    const isDesc = sort.startsWith('-');
+    const isDesc = sort.startsWith("-");
     const field = isDesc ? sort.slice(1) : sort;
 
-    if (field === 'price' || field === 'stock') {
-      orderClause = `ORDER BY ${field} ${isDesc ? 'DESC' : 'ASC'}`;
+    if (field === "price" || field === "stock") {
+      orderClause = `ORDER BY ${field} ${isDesc ? "DESC" : "ASC"}`;
     }
   }
 
@@ -42,7 +46,9 @@ export function getAllProducts({ category, inStock, sort, page = 1, limit = 10 }
     .get(...params);
 
   const items = db
-    .prepare(`SELECT * FROM products ${whereClause} ${orderClause} LIMIT ? OFFSET ?`)
+    .prepare(
+      `SELECT * FROM products ${whereClause} ${orderClause} LIMIT ? OFFSET ?`,
+    )
     .all(...params, limitNum, offset);
 
   return {
@@ -51,19 +57,26 @@ export function getAllProducts({ category, inStock, sort, page = 1, limit = 10 }
       total,
       page: pageNum,
       limit: limitNum,
-      totalPages: Math.ceil(total / limitNum)
-    }
+      totalPages: Math.ceil(total / limitNum),
+    },
   };
 }
 
 export function getProductById(id) {
-  return db.prepare('SELECT * FROM products WHERE id = ?').get(id) || null;
+  return db.prepare("SELECT * FROM products WHERE id = ?").get(id) || null;
 }
 
 export function createProduct({ name, price, category, stock = 0 }) {
   const result = db
-    .prepare('INSERT INTO products (name, price, category, stock) VALUES (?, ?, ?, ?)')
-    .run(name.trim(), Number(price), category.trim().toLowerCase(), Number(stock));
+    .prepare(
+      "INSERT INTO products (name, price, category, stock) VALUES (?, ?, ?, ?)",
+    )
+    .run(
+      name.trim(),
+      Number(price),
+      category.trim().toLowerCase(),
+      Number(stock),
+    );
 
   return getProductById(Number(result.lastInsertRowid));
 }
@@ -75,7 +88,7 @@ export async function getProductByIdCached(id) {
 
   if (cachedProduct) {
     console.log(`[CACHE HIT] ${cacheKey}`);
-    return { product: cachedProduct, cacheStatus: 'HIT' };
+    return { product: cachedProduct, cacheStatus: "HIT" };
   }
 
   console.log(`[CACHE MISS] Querying SQLite for ${cacheKey}`);
@@ -85,7 +98,7 @@ export async function getProductByIdCached(id) {
     await cache.set(cacheKey, product, 30);
   }
 
-  return { product, cacheStatus: 'MISS' };
+  return { product, cacheStatus: "MISS" };
 }
 
 // 5. Cache Invalidation
@@ -98,19 +111,21 @@ export async function invalidateProductCache(id) {
 // 6. Atomic Stock Update
 export function decrementStock(id, quantity) {
   const result = db
-    .prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?')
+    .prepare(
+      "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+    )
     .run(quantity, id, quantity);
 
   if (result.changes === 0) {
     const product = getProductById(id);
 
     if (!product) {
-      return { error: 'NOT_FOUND' };
+      return { error: "NOT_FOUND" };
     }
 
     return {
-      error: 'INSUFFICIENT_STOCK',
-      available: product.stock
+      error: "INSUFFICIENT_STOCK",
+      available: product.stock,
     };
   }
 

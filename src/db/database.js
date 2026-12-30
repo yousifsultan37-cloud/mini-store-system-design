@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
 
-const db = new DatabaseSync("store.db");
+const DB_PATH = process.env.DB_PATH || "store.db";
+const db = new DatabaseSync(DB_PATH);
 
 // تفعيل فحص العلاقات (Foreign Keys)
 db.exec("PRAGMA foreign_keys = ON;");

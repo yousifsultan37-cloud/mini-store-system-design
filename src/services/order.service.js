@@ -1,8 +1,7 @@
-
 import db from "../db/database.js";
-import * as productService from "./product.service.js";
-import { notifyOrderStatusChange } from "../realtime/ws.service.js";
 import { enqueueJob } from "../queue/queue.service.js";
+import { notifyOrderStatusChange } from "../realtime/ws.service.js";
+import * as productService from "./product.service.js";
 
 const VALID_STATUSES = [
   "PENDING",
@@ -45,7 +44,7 @@ export function getOrderById(id) {
 
 export async function createOrder({ items, userId }) {
   let orderId;
-  let resolvedItems = [];
+  const resolvedItems = [];
 
   db.exec("BEGIN");
 

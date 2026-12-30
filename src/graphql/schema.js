@@ -1,6 +1,6 @@
-import { buildSchema, GraphQLError } from 'graphql';
-import * as productService from '../services/product.service.js';
-import * as reviewService from '../services/review.service.js';
+import { buildSchema, GraphQLError } from "graphql";
+import * as productService from "../services/product.service.js";
+import * as reviewService from "../services/review.service.js";
 
 // 1. تعريف العقد (Schema Definition Language - SDL)
 export const schema = buildSchema(`
@@ -43,9 +43,11 @@ function attachReviewsResolver(product) {
   return {
     ...product,
     reviews: () => {
-      console.log(`[GraphQL DB Query] Fetching reviews for product #${product.id}`);
+      console.log(
+        `[GraphQL DB Query] Fetching reviews for product #${product.id}`,
+      );
       return reviewService.getReviewsByProductId(product.id);
-    }
+    },
   };
 }
 
@@ -54,8 +56,8 @@ export const rootValue = {
   products: ({ category, inStock, limit }) => {
     const result = productService.getAllProducts({
       category,
-      inStock: inStock ? 'true' : undefined,
-      limit
+      inStock: inStock ? "true" : undefined,
+      limit,
     });
     return result.items.map(attachReviewsResolver);
   },
@@ -64,7 +66,7 @@ export const rootValue = {
     const product = productService.getProductById(id);
     if (!product) {
       throw new GraphQLError(`Product with ID ${id} does not exist`, {
-        extensions: { code: 'PRODUCT_NOT_FOUND', httpStatus: 404 }
+        extensions: { code: "PRODUCT_NOT_FOUND", httpStatus: 404 },
       });
     }
     return attachReviewsResolver(product);
@@ -73,8 +75,8 @@ export const rootValue = {
   addReview: ({ input }, context) => {
     // Authentication Check
     if (!context?.user) {
-      throw new GraphQLError('Authentication required to add a review', {
-        extensions: { code: 'UNAUTHENTICATED', httpStatus: 401 }
+      throw new GraphQLError("Authentication required to add a review", {
+        extensions: { code: "UNAUTHENTICATED", httpStatus: 401 },
       });
     }
 
@@ -82,16 +84,16 @@ export const rootValue = {
 
     if (!productService.getProductById(productId)) {
       throw new GraphQLError(`Product with ID ${productId} does not exist`, {
-        extensions: { code: 'PRODUCT_NOT_FOUND', httpStatus: 404 }
+        extensions: { code: "PRODUCT_NOT_FOUND", httpStatus: 404 },
       });
     }
 
     if (!userName?.trim() || rating < 1 || rating > 5) {
       throw new GraphQLError('"userName" and "rating" (1-5) are required', {
-        extensions: { code: 'VALIDATION_ERROR', httpStatus: 400 }
+        extensions: { code: "VALIDATION_ERROR", httpStatus: 400 },
       });
     }
 
     return reviewService.createReview({ productId, userName, rating, comment });
-  }
+  },
 };

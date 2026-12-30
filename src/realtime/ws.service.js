@@ -1,25 +1,28 @@
-import { WebSocketServer, WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from "ws";
 
 // تخزين المشتركين لكل طلب: Map<orderId, Set<WebSocket>>
 const orderSubscriptions = new Map();
 
 export function initWebSocketServer(httpServer) {
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 
-  wss.on('connection', (ws) => {
-    console.log('[WS] New client connected');
+  wss.on("connection", (ws) => {
+    console.log("[WS] New client connected");
     ws.subscribedOrders = new Set();
 
-    ws.send(JSON.stringify({
-      type: 'CONNECTED',
-      message: 'Connected to Mini Store WebSocket. Send {"action":"subscribe","orderId":1} to track an order.'
-    }));
+    ws.send(
+      JSON.stringify({
+        type: "CONNECTED",
+        message:
+          'Connected to Mini Store WebSocket. Send {"action":"subscribe","orderId":1} to track an order.',
+      }),
+    );
 
-    ws.on('message', (rawMessage) => {
+    ws.on("message", (rawMessage) => {
       try {
         const msg = JSON.parse(rawMessage.toString());
 
-        if (msg.action === 'subscribe' && typeof msg.orderId === 'number') {
+        if (msg.action === "subscribe" && typeof msg.orderId === "number") {
           if (!orderSubscriptions.has(msg.orderId)) {
             orderSubscriptions.set(msg.orderId, new Set());
           }
@@ -27,23 +30,32 @@ export function initWebSocketServer(httpServer) {
           ws.subscribedOrders.add(msg.orderId);
 
           console.log(`[WS] Client subscribed to order #${msg.orderId}`);
-          ws.send(JSON.stringify({
-            type: 'SUBSCRIBED',
-            orderId: msg.orderId
-          }));
+          ws.send(
+            JSON.stringify({
+              type: "SUBSCRIBED",
+              orderId: msg.orderId,
+            }),
+          );
         } else {
-          ws.send(JSON.stringify({
-            type: 'ERROR',
-            message: 'Expected {"action":"subscribe","orderId":<number>}'
-          }));
+          ws.send(
+            JSON.stringify({
+              type: "ERROR",
+              message: 'Expected {"action":"subscribe","orderId":<number>}',
+            }),
+          );
         }
       } catch {
-        ws.send(JSON.stringify({ type: 'ERROR', message: 'Message must be valid JSON' }));
+        ws.send(
+          JSON.stringify({
+            type: "ERROR",
+            message: "Message must be valid JSON",
+          }),
+        );
       }
     });
 
     // تنظيف الذاكرة عند إغلاق الاتصال (منع Memory Leaks)
-    ws.on('close', () => {
+    ws.on("close", () => {
       for (const orderId of ws.subscribedOrders) {
         const subscribers = orderSubscriptions.get(orderId);
         if (subscribers) {
@@ -53,7 +65,7 @@ export function initWebSocketServer(httpServer) {
           }
         }
       }
-      console.log('[WS] Client disconnected and subscriptions cleaned up');
+      console.log("[WS] Client disconnected and subscriptions cleaned up");
     });
   });
 
@@ -65,12 +77,12 @@ export function notifyOrderStatusChange(order) {
   if (!subscribers || subscribers.size === 0) return;
 
   const payload = JSON.stringify({
-    type: 'ORDER_STATUS_UPDATED',
+    type: "ORDER_STATUS_UPDATED",
     data: {
       orderId: order.id,
       status: order.status,
-      updatedAt: new Date().toISOString()
-    }
+      updatedAt: new Date().toISOString(),
+    },
   });
 
   for (const ws of subscribers) {
@@ -79,5 +91,7 @@ export function notifyOrderStatusChange(order) {
     }
   }
 
-  console.log(`[WS] Pushed status "${order.status}" for order #${order.id} to ${subscribers.size} client(s)`);
+  console.log(
+    `[WS] Pushed status "${order.status}" for order #${order.id} to ${subscribers.size} client(s)`,
+  );
 }

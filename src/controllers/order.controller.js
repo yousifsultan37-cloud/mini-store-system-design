@@ -1,4 +1,3 @@
-
 import * as orderService from "../services/order.service.js";
 
 export function getOrder(req, res) {
